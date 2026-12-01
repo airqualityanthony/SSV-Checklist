@@ -1,10 +1,10 @@
-SSV CHECKLISTS 1.0 - SOURCE CODE
+SSV CHECKLISTS 1.1 - SOURCE CODE
 ================================
 
 Modules\SSV_OV.dll in this add-on was built from:
 
-  Space Shuttle Vessel source, tag v1.16
-  https://github.com/GLS-SSV/SSV/tree/v1.16
+  Space Shuttle Vessel source, tag v1.17
+  https://github.com/GLS-SSV/SSV/tree/v1.17
 
 with the files in this folder added or replaced (same paths as in
 the SSV repository):
@@ -22,7 +22,7 @@ the SSV repository):
 
 Build: Visual Studio 2022 with the v141 toolset and C++ ATL for v141,
 SSV_OV project, Release | Win32, inside an Orbiter 2024 (32-bit)
-folder with SSV 1.16 installed.
+folder with SSV 1.17 installed.
 
 The checklist controller, MFD and BasicExcel reader are ported from
 Project Apollo - NASSP (https://github.com/orbiternassp/NASSP).

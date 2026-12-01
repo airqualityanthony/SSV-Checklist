@@ -1,4 +1,4 @@
-# SSV CHECKLISTS 1.0
+# SSV CHECKLISTS 1.1 (for SSV 1.17)
 
 NASSP-style interactive checklists for Orbiter Space Shuttle Vessel Addon
 
@@ -16,9 +16,11 @@ release.
 
 INSTALL
 
-1. Install Orbiter 2024 and SSV 1.16 as usual, and check SSV works.
+This release only works with SSV 1.17. For SSV 1.16 use SSV Checklists 1.0.
+
+1. Install Orbiter 2024 and SSV 1.17 as usual, and check SSV works.
 2. Back up <Orbiter>\Modules\SSV_OV.dll (see above).
-3. Copy over Doc, Module, Textures folder to your Orbiter + SSV root folder, and yes to replace files.
+3. Copy over the Doc, Modules and Textures folders to your Orbiter + SSV root folder, and yes to replace files.
 4. In the Launchpad, Modules tab, tick ExtMFD so you can access.
 
 
