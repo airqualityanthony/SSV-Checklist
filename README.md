@@ -1,10 +1,10 @@
-# SSV CHECKLISTS 1.1 (for SSV 1.17)
+# SSV CHECKLISTS 1.2 (for SSV 1.17)
 
 NASSP-style interactive checklists for Orbiter Space Shuttle Vessel Addon
 
 Ports over the NASSP implementation of an interactive checklist in the ExtMFD module. 
 Has automatic check off of switches, and allows automatic execution of checklist. 
-Flash button is in there but does not currently work. 
+FLSH shows the switch for the current step in the virtual cockpit with a blinking yellow box.
 
 
 BEFORE INSTALLING, make a copy of your original
@@ -47,6 +47,8 @@ Main page buttons:
   EXEC  auto execute: the checklist moves the switches itself
   PRO   step done (for steps with no switch)
   FAIL  step failed (starts its fail checklist, if it has one)
+  FLSH  flashing: a blinking yellow box marks the switch for the
+        current step in the virtual cockpit
   UP/DN/PgUP/PgDN scroll; BCK returns to the current step
 
 
@@ -103,3 +105,10 @@ changes is in Doc\Space Shuttle Vessel\Checklists\Source\.
 The licence text is in your SSV installation.
 
 Author: airqualityanthony
+
+
+CHANGES
+
+1.2  FLSH: a blinking yellow box marks the current step's switch in the VC
+1.1  Updated for SSV 1.17; item reference adds panels A11-A15
+1.0  First release, for SSV 1.16

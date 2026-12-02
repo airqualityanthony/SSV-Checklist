@@ -87,8 +87,9 @@ namespace vc {
 		BasicPanel<TVessel>* GetPanel(const string& panelname) const;
 		/**
 		 * Finds a component by identifier. If panelname is empty, all panels in the group are searched.
+		 * If owner is not NULL, it receives the panel the component belongs to.
 		 */
-		BasicVCComponent<TVessel>* FindComponent(const string& panelname, const string& componentID) const;
+		BasicVCComponent<TVessel>* FindComponent(const string& panelname, const string& componentID, BasicPanel<TVessel>** owner = NULL) const;
 		bool ParsePanelBlock(const string& panelname, FILEHANDLE scn);
 		void Realize();
 		bool OnVCMouseEvent (int id, int _event, VECTOR3 &p);
@@ -168,13 +169,17 @@ namespace vc {
 	}
 
 	template <class TVessel>
-	BasicVCComponent<TVessel>* PanelGroup<TVessel>::FindComponent( const string& panelname, const string& componentID ) const
+	BasicVCComponent<TVessel>* PanelGroup<TVessel>::FindComponent( const string& panelname, const string& componentID, BasicPanel<TVessel>** owner ) const
 	{
 		for (const auto& x : panels)
 		{
 			if (!panelname.empty() && (x->GetIdentifier() != panelname)) continue;
 			BasicVCComponent<TVessel>* p = x->GetSwitch( componentID );
-			if (p) return p;
+			if (p)
+			{
+				if (owner) *owner = x;
+				return p;
+			}
 		}
 		return NULL;
 	}

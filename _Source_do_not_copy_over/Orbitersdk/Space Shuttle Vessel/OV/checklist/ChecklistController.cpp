@@ -795,6 +795,9 @@ void ChecklistController::vesselStep( double simdt )
 
 	// --- run the checklist -----------------------------------------------
 	timestep( clock, events );
+
+	// --- VC marker on the flashing item ----------------------------------
+	conn.UpdateMarker();
 }
 
 char *ChecklistController::activeName()

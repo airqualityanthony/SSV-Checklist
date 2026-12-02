@@ -36,6 +36,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <cmath>
 
 
 namespace
@@ -56,16 +57,94 @@ namespace
 		if (warned.insert( n ).second)
 			oapiWriteLogV( "(SSV_OV) [WARNING] Checklist: panel item \"%s\" not found", n );
 	}
+
+	void WarnNoPosition( const char *n )
+	{
+		static std::set<std::string> warned;
+		if (warned.insert( n ).second)
+			oapiWriteLogV( "(SSV_OV) [WARNING] Checklist: no VC position for panel item \"%s\", it can't be flashed", n );
+	}
+
+	// ---------------------------------------------------------------
+	// Flash marker: a see-through glowing box drawn around the item.
+	// Change the size/colour here.
+	// ---------------------------------------------------------------
+	const float MARKER_HALFSIZE = 0.018f;// [m] half the box edge (box is 3.6 cm)
+	const double MARKER_BLINK_PERIOD = 0.8;// [s] one on+off cycle
+	const double MARKER_BLINK_ON = 0.5;// [s] of each cycle the box is visible
+	const MATERIAL MARKER_MATERIAL = {
+		{1.0f, 0.85f, 0.1f, 0.45f},// diffuse (alpha = see-through)
+		{1.0f, 0.85f, 0.1f, 0.45f},// ambient
+		{0.0f, 0.0f, 0.0f, 1.0f},// specular
+		{1.0f, 0.75f, 0.0f, 1.0f},// emissive (glow, visible in the dark)
+		0.0f };
+
+	MESHHANDLE CreateMarkerMesh( void )
+	{
+		// cube, 4 vertices per face so each face has its own normal
+		NTVERTEX vtx[24];
+		WORD idx[72];
+		const float h = MARKER_HALFSIZE;
+		static const float su[4] = { -1, 1, 1, -1 };
+		static const float sv[4] = { -1, -1, 1, 1 };
+		for (int f = 0; f < 6; f++)
+		{
+			const int a = f / 2;// face normal along axis a
+			const float sgn = (f % 2) ? -1.0f : 1.0f;
+			const int ua = (a + 1) % 3;// axes spanning the face
+			const int va = (a + 2) % 3;
+			for (int k = 0; k < 4; k++)
+			{
+				float c[3], nn[3] = { 0, 0, 0 };
+				c[a] = sgn * h;
+				c[ua] = su[k] * h;
+				c[va] = sv[k] * h;
+				nn[a] = sgn;
+				NTVERTEX &p = vtx[f * 4 + k];
+				p.x = c[0]; p.y = c[1]; p.z = c[2];
+				p.nx = nn[0]; p.ny = nn[1]; p.nz = nn[2];
+				p.tu = 0.0f; p.tv = 0.0f;
+			}
+			// both windings, so the box shows whichever way the faces are culled
+			const WORD b = (WORD)(f * 4);
+			WORD *q = idx + f * 12;
+			q[0] = b; q[1] = b + 1; q[2] = b + 2;
+			q[3] = b; q[4] = b + 2; q[5] = b + 3;
+			q[6] = b; q[7] = b + 2; q[8] = b + 1;
+			q[9] = b; q[10] = b + 3; q[11] = b + 2;
+		}
+		MESHGROUP grp;
+		memset( &grp, 0, sizeof(grp) );
+		grp.Vtx = vtx;
+		grp.nVtx = 24;
+		grp.Idx = idx;
+		grp.nIdx = 72;
+		grp.MtrlIdx = (DWORD)-1;// set below, once the material is added
+		grp.TexIdx = (DWORD)-1;// no texture (0 would mean texture 1 to the D3D9 client)
+		MESHHANDLE hMesh = oapiCreateMesh( 1, &grp );
+		if (hMesh)
+		{
+			MATERIAL mat = MARKER_MATERIAL;
+			DWORD m = oapiAddMaterial( hMesh, &mat );
+			MESHGROUP *g = oapiMeshGroup( hMesh, (DWORD)0 );
+			if (g) g->MtrlIdx = m;
+		}
+		return hMesh;
+	}
 }
 
 
 ChecklistConnector::ChecklistConnector()
-	: sts( nullptr ), ctrl( nullptr )
+	: sts( nullptr ), ctrl( nullptr ), hMarkerTpl( NULL ), markerIdx( (UINT)-1 ),
+	markerPos( _V( 0.0, 0.0, 0.0 ) ), markerNextCheck( 0.0 ), markerShown( false )
 {
 }
 
 ChecklistConnector::~ChecklistConnector()
 {
+	ReleaseMarker();
+	if (hMarkerTpl) oapiDeleteMesh( hMarkerTpl );
+	hMarkerTpl = NULL;
 }
 
 void ChecklistConnector::Connect( Atlantis *vessel, ChecklistController *controller )
@@ -79,7 +158,7 @@ void ChecklistConnector::Connect( Atlantis *vessel, ChecklistController *control
 // Panel side
 // -------------------------------------------------------------------
 
-vc::BasicVCComponent<Atlantis> *ChecklistConnector::FindComponent( const char *n )
+vc::BasicVCComponent<Atlantis> *ChecklistConnector::FindComponent( const char *n, vc::BasicPanel<Atlantis> **owner )
 {
 	if (!sts || !n || !n[0]) return nullptr;
 
@@ -101,7 +180,7 @@ vc::BasicVCComponent<Atlantis> *ChecklistConnector::FindComponent( const char *n
 	for (auto g : groups)
 	{
 		if (!g) continue;
-		vc::BasicVCComponent<Atlantis> *p = g->FindComponent( panel, id );
+		vc::BasicVCComponent<Atlantis> *p = g->FindComponent( panel, id, owner );
 		if (p) return p;
 	}
 	return nullptr;
@@ -115,7 +194,7 @@ bool ChecklistConnector::Exists( const char *n )
 bool ChecklistConnector::SetFlashing( const char *n, bool flash )
 {
 	if (!n) return false;
-	// TODO: visual cue on the component (NASSP flashes the switch / shows an arrow)
+	// the marker itself is moved/blinked in UpdateMarker()
 	if (flash) flashingItem = n;
 	else if (flashingItem == n) flashingItem.clear();
 	return true;
@@ -124,6 +203,108 @@ bool ChecklistConnector::SetFlashing( const char *n, bool flash )
 bool ChecklistConnector::GetFlashing( const char *n )
 {
 	return n && (flashingItem == n);
+}
+
+bool ChecklistConnector::GetItemPosition( const char *n, VECTOR3 &pos )
+{
+	vc::BasicPanel<Atlantis> *owner = nullptr;
+	vc::BasicVCComponent<Atlantis> *p = FindComponent( n, &owner );
+	if (!p || !owner) return false;
+
+	// the mesh the component's animations act on
+	UINT mesh = owner->HasOwnVCMesh() ? owner->GetVCMeshIndex() : sts->mesh_vc;
+	if (mesh == (UINT)-1) return false;
+	VECTOR3 ofs;
+	if (!sts->GetMeshOffset( mesh, ofs )) return false;
+
+	// switches, levers, covers, wheels: the animation pivot ("reference")
+	const VECTOR3 &ref = p->GetReference();
+	if ((ref.x != 0.0) || (ref.y != 0.0) || (ref.z != 0.0))
+	{
+		pos = ofs + ref;
+		return true;
+	}
+
+	// circuit breakers have no pivot: use the centre of their mesh group
+	if (vc::CircuitBreaker *cb = dynamic_cast<vc::CircuitBreaker*>(p))
+	{
+		MESHHANDLE hMesh = sts->GetMeshTemplate( mesh );
+		if (!hMesh) return false;
+		MESHGROUP *g = oapiMeshGroup( hMesh, (DWORD)cb->GetGroupIndex() );
+		if (!g || !g->nVtx) return false;
+		VECTOR3 c = _V( 0.0, 0.0, 0.0 );
+		for (DWORD i = 0; i < g->nVtx; i++) c += _V( g->Vtx[i].x, g->Vtx[i].y, g->Vtx[i].z );
+		pos = ofs + c / (double)g->nVtx;
+		return true;
+	}
+
+	return false;
+}
+
+void ChecklistConnector::UpdateMarker()
+{
+	if (!sts) return;
+
+	if (flashingItem.empty())
+	{
+		// nothing to flash: hide
+		if ((markerIdx != (UINT)-1) && markerShown) sts->SetMeshVisibilityMode( markerIdx, MESHVIS_NEVER );
+		markerShown = false;
+		markerItem.clear();
+		return;
+	}
+
+	// (re)place the marker when the item changes, and once a second in case
+	// the meshes moved (centre of gravity changes)
+	const double now = oapiGetSysTime();
+	if ((flashingItem != markerItem) || (now >= markerNextCheck))
+	{
+		markerNextCheck = now + 1.0;
+		markerItem = flashingItem;
+
+		VECTOR3 pos;
+		if (!GetItemPosition( flashingItem.c_str(), pos ))
+		{
+			if (Exists( flashingItem.c_str() )) WarnNoPosition( flashingItem.c_str() );
+			if ((markerIdx != (UINT)-1) && markerShown) sts->SetMeshVisibilityMode( markerIdx, MESHVIS_NEVER );
+			markerShown = false;
+			markerPos = _V( 0.0, 0.0, 0.0 );
+			return;
+		}
+
+		if ((markerIdx == (UINT)-1) || (length( pos - markerPos ) > 1e-4))
+		{
+			if (!hMarkerTpl) hMarkerTpl = CreateMarkerMesh();
+			if (!hMarkerTpl) return;
+
+			// InsertMesh replaces the mesh in our slot, so the index stays the same
+			if (markerIdx == (UINT)-1) markerIdx = sts->AddMesh( hMarkerTpl, &pos );
+			else sts->InsertMesh( hMarkerTpl, markerIdx, &pos );
+			markerPos = pos;
+			sts->SetMeshVisibilityMode( markerIdx, MESHVIS_NEVER );
+			markerShown = false;
+		}
+	}
+	else if (length( markerPos ) == 0.0) return;// item has no position
+
+	if (markerIdx == (UINT)-1) return;
+
+	// blink in real time, so it also blinks when paused or time accelerated
+	const bool on = fmod( now, MARKER_BLINK_PERIOD ) < MARKER_BLINK_ON;
+	if (on != markerShown)
+	{
+		sts->SetMeshVisibilityMode( markerIdx, on ? MESHVIS_VC : MESHVIS_NEVER );
+		markerShown = on;
+	}
+}
+
+void ChecklistConnector::ReleaseMarker()
+{
+	if (sts && (markerIdx != (UINT)-1)) sts->DelMesh( markerIdx );
+	markerIdx = (UINT)-1;
+	markerShown = false;
+	markerItem.clear();
+	markerPos = _V( 0.0, 0.0, 0.0 );
 }
 
 int ChecklistConnector::GetState( const char *n )

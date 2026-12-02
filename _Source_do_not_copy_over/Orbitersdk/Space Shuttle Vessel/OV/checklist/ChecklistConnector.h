@@ -38,6 +38,7 @@
 
 #include <vector>
 #include <string>
+#include <OrbiterAPI.h>
 
 class Atlantis;
 class ChecklistController;
@@ -48,6 +49,7 @@ struct ChecklistContainer;
 namespace vc
 {
 	template <class TVessel> class BasicVCComponent;
+	template <class TVessel> class BasicPanel;
 }
 
 class ChecklistConnector
@@ -65,8 +67,8 @@ public:
 	// ---------------------------------------------------------------
 
 	/// Set a panel item flashing, or stop it flashing.
-	/// SSV components have no flashing support yet, so this only records
-	/// which item should be flashing (see GetFlashingItem()).
+	/// The flashing item is shown in the VC by a blinking marker box
+	/// drawn around it (see UpdateMarker()).
 	bool SetFlashing(const char *n, bool flash);
 	bool GetFlashing(const char *n);
 	/// Name of the item currently flashing, or "".
@@ -87,6 +89,15 @@ public:
 
 	/// Is this a known panel item?
 	bool Exists(const char *n);
+
+	/// Position of a panel item in the vessel frame (from the component's
+	/// animation reference point and its panel's mesh offset).
+	bool GetItemPosition(const char *n, VECTOR3 &pos);
+
+	/// Move/blink the VC marker on the flashing item. Call every time step.
+	void UpdateMarker();
+	/// Remove the marker mesh (call before the vessel's meshes go away).
+	void ReleaseMarker();
 
 	// ---------------------------------------------------------------
 	// Checklist side (NASSP MFDConnector)
@@ -109,11 +120,19 @@ public:
 	double GetMET();
 
 private:
-	vc::BasicVCComponent<Atlantis> *FindComponent(const char *n);
+	vc::BasicVCComponent<Atlantis> *FindComponent(const char *n, vc::BasicPanel<Atlantis> **owner = nullptr);
 
 	Atlantis *sts;
 	ChecklistController *ctrl;
 	std::string flashingItem;
+
+	// VC marker
+	MESHHANDLE hMarkerTpl;      // marker mesh template (created on first use)
+	UINT markerIdx;             // vessel mesh index, (UINT)-1 if not added
+	VECTOR3 markerPos;          // current marker position, vessel frame
+	std::string markerItem;     // item the marker was placed on
+	double markerNextCheck;     // next position re-check (system time)
+	bool markerShown;           // marker currently visible (blink phase)
 };
 
 #endif // __SSV_CHECKLISTCONNECTOR_H
