@@ -102,6 +102,7 @@ namespace vc
 		 */
 		unsigned short GetPosition( void ) const { return usCurrentPosition; }
 		unsigned short GetNumPositions( void ) const { return usNumPositions; }
+		UINT GetGroupIndex( void ) const { return grpIndex; }// checklist marker
 
 		void DefineVCAnimations(UINT vc_idx) override;
 		bool GetStateString(unsigned long ulBufferSize, char* pszBuffer) override;

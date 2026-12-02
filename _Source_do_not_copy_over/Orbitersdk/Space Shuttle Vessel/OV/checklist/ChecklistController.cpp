@@ -793,6 +793,24 @@ void ChecklistController::vesselStep( double simdt )
 		else if (wasAirborne) fireEvent( TOUCHDOWN );
 	}
 
+	// --- held (spring-loaded) steps ---------------------------------------
+	// checked every time step, as the switch is only there while it's held
+	conn.UpdateHold();
+	if ((active.program.group != -1) && !active.set.empty() && (active.sequence != active.set.end()))
+	{
+		const ChecklistItem &cur = *active.sequence;
+		if (cur.hold && cur.item[0])
+		{
+			if (!conn.IsHoldLatched( cur ))
+			{
+				conn.ClearHoldLatch();// a different step than last time
+				if (conn.IsAtTarget( cur.item, cur.position, cur.positionText )) conn.LatchHold( cur );
+			}
+		}
+		else conn.ClearHoldLatch();
+	}
+	else conn.ClearHoldLatch();
+
 	// --- run the checklist -----------------------------------------------
 	timestep( clock, events );
 

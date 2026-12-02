@@ -16,7 +16,8 @@ the SSV repository):
   Orbitersdk\Space Shuttle Vessel\OV\Atlantis.h/.cpp     (checklist hooks)
   Orbitersdk\Space Shuttle Vessel\OV\vc\BasicSwitch.h,
       BasicRotarySwitch.h                                 (position accessors)
-  Orbitersdk\Space Shuttle Vessel\OV\vc\CircuitBreaker.h (group accessor, for FLSH)
+  Orbitersdk\Space Shuttle Vessel\OV\vc\CircuitBreaker.h,
+      SelectorWheel.h                                     (mesh group accessors, for FLSH)
   Orbitersdk\Space Shuttle Vessel\SSVlib\include\PanelGroup.h (component lookup)
   Orbitersdk\Space Shuttle Vessel\OV\SSV_OV_2017.vcxproj(.filters)
       (adds the new files; set the Windows SDK version to one you have)

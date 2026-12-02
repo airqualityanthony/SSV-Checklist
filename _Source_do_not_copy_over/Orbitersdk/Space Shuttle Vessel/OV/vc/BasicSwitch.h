@@ -117,6 +117,8 @@ public:
 	 */
 	unsigned short GetPosition( void ) const { return usCurrentPosition; }
 	unsigned short GetNumPositions( void ) const { return usNumPositions; }
+	UINT GetGroupIndex( void ) const { return grpIndex; }// checklist marker
+	const string& GetLabel( unsigned short pos ) const { return labels[pos]; }// checklist
 
 	void DefineVCAnimations(UINT vc_idx) override;
 	bool GetStateString(unsigned long ulBufferSize, char* pszBuffer) override;

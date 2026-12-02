@@ -87,6 +87,19 @@ public:
 	/// Move a switch to a labelled position ("ON", "CLOSED", "[2]"...).
 	bool SetStateText(const char *n, const char *text);
 
+	/// Held (spring-loaded) positions, "H" in the Position column.
+	/// Auto execute: push the switch to the position, hold it for
+	/// HOLD_TIME seconds, then let it spring back (see UpdateHold()).
+	bool PulseState(const char *n, int value, const char *text);
+	/// Let go of a pulsed switch when its time is up. Call every time step.
+	void UpdateHold();
+	/// Auto complete: a spring-loaded switch is only at the held position
+	/// while the mouse button is down, so the controller checks it every
+	/// time step and latches it here once seen.
+	void LatchHold(const ChecklistItem &step);
+	void ClearHoldLatch() { holdLatch.clear(); }
+	bool IsHoldLatched(const ChecklistItem &step) const;
+
 	/// Is this a known panel item?
 	bool Exists(const char *n);
 
@@ -125,6 +138,12 @@ private:
 	Atlantis *sts;
 	ChecklistController *ctrl;
 	std::string flashingItem;
+
+	// held positions
+	std::string holdLatch;      // current held step's item, seen at its target
+	vc::BasicVCComponent<Atlantis> *pulseSwitch;// switch being held by auto execute
+	unsigned short pulseRelease;// position to go back to
+	double pulseEnd;            // sim time to let go
 
 	// VC marker
 	MESHHANDLE hMarkerTpl;      // marker mesh template (created on first use)

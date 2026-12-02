@@ -31,6 +31,7 @@
 #include "../vc/BasicSwitch.h"
 #include "../vc/BasicRotarySwitch.h"
 #include "../vc/CircuitBreaker.h"
+#include "../vc/SelectorWheel.h"
 #include <PanelGroup.h>
 #include <set>
 #include <cstdio>
@@ -72,6 +73,8 @@ namespace
 	const float MARKER_HALFSIZE = 0.018f;// [m] half the box edge (box is 3.6 cm)
 	const double MARKER_BLINK_PERIOD = 0.8;// [s] one on+off cycle
 	const double MARKER_BLINK_ON = 0.5;// [s] of each cycle the box is visible
+	const double HOLD_TIME = 1.0;// [s] how long auto execute holds a spring-loaded switch
+
 	const MATERIAL MARKER_MATERIAL = {
 		{1.0f, 0.85f, 0.1f, 0.45f},// diffuse (alpha = see-through)
 		{1.0f, 0.85f, 0.1f, 0.45f},// ambient
@@ -135,7 +138,8 @@ namespace
 
 
 ChecklistConnector::ChecklistConnector()
-	: sts( nullptr ), ctrl( nullptr ), hMarkerTpl( NULL ), markerIdx( (UINT)-1 ),
+	: sts( nullptr ), ctrl( nullptr ), pulseSwitch( nullptr ), pulseRelease( 0 ), pulseEnd( 0.0 ),
+	hMarkerTpl( NULL ), markerIdx( (UINT)-1 ),
 	markerPos( _V( 0.0, 0.0, 0.0 ) ), markerNextCheck( 0.0 ), markerShown( false )
 {
 }
@@ -205,6 +209,77 @@ bool ChecklistConnector::GetFlashing( const char *n )
 	return n && (flashingItem == n);
 }
 
+bool ChecklistConnector::PulseState( const char *n, int value, const char *text )
+{
+	vc::BasicVCComponent<Atlantis> *p = FindComponent( n );
+	if (!p)
+	{
+		WarnMissing( n );
+		return false;
+	}
+	// only toggle switches have spring-loaded positions
+	vc::BasicSwitch *sw = dynamic_cast<vc::BasicSwitch*>(p);
+	if (!sw) return false;
+
+	// already holding it: done
+	if (pulseSwitch == p) return true;
+	// holding another one: let go of it first
+	if (pulseSwitch) pulseEnd = 0.0, UpdateHold();
+
+	const unsigned short before = sw->GetPosition();
+	char buf[64];
+	if (text && text[0]) sprintf_s( buf, sizeof(buf), "%s", text );
+	else
+	{
+		if ((value < 0) || (value >= sw->GetNumPositions())) return false;
+		sprintf_s( buf, sizeof(buf), "[%d]", value );
+	}
+	if (!sw->OnParseLine( buf )) return false;
+
+	pulseSwitch = p;
+	pulseRelease = before;
+	pulseEnd = oapiGetSimTime() + HOLD_TIME;
+	return true;
+}
+
+namespace
+{
+	// identifies one step (same switch in two steps = two keys)
+	std::string HoldKey( const ChecklistItem &step )
+	{
+		char buf[32];
+		sprintf_s( buf, sizeof(buf), "%d/%d/", step.group, step.index );
+		return std::string( buf ) + step.item;
+	}
+}
+
+void ChecklistConnector::LatchHold( const ChecklistItem &step )
+{
+	holdLatch = HoldKey( step );
+}
+
+bool ChecklistConnector::IsHoldLatched( const ChecklistItem &step ) const
+{
+	return step.item[0] && (holdLatch == HoldKey( step ));
+}
+
+void ChecklistConnector::UpdateHold()
+{
+	if (!pulseSwitch) return;
+	if (oapiGetSimTime() < pulseEnd) return;
+
+	if (vc::BasicSwitch *sw = dynamic_cast<vc::BasicSwitch*>(pulseSwitch))
+	{
+		if (sw->GetPosition() != pulseRelease)
+		{
+			char buf[16];
+			sprintf_s( buf, sizeof(buf), "[%d]", pulseRelease );
+			sw->OnParseLine( buf );
+		}
+	}
+	pulseSwitch = nullptr;
+}
+
 bool ChecklistConnector::GetItemPosition( const char *n, VECTOR3 &pos )
 {
 	vc::BasicPanel<Atlantis> *owner = nullptr;
@@ -217,24 +292,33 @@ bool ChecklistConnector::GetItemPosition( const char *n, VECTOR3 &pos )
 	VECTOR3 ofs;
 	if (!sts->GetMeshOffset( mesh, ofs )) return false;
 
-	// switches, levers, covers, wheels: the animation pivot ("reference")
+	// best: the centre of the component's own mesh group (the switch lever,
+	// cover, knob, wheel or breaker), from the mesh template
+	UINT grp = (UINT)-1;
+	if (vc::BasicSwitch *sw = dynamic_cast<vc::BasicSwitch*>(p)) grp = sw->GetGroupIndex();
+	else if (vc::BasicRotarySwitch *rs = dynamic_cast<vc::BasicRotarySwitch*>(p)) grp = rs->GetGroupIndex();
+	else if (vc::CircuitBreaker *cb = dynamic_cast<vc::CircuitBreaker*>(p)) grp = cb->GetGroupIndex();
+	else if (vc::SelectorWheel *wh = dynamic_cast<vc::SelectorWheel*>(p)) grp = wh->GetGroupIndex();
+
+	MESHHANDLE hMesh = sts->GetMeshTemplate( mesh );
+	if (hMesh && (grp != (UINT)-1) && (grp < (UINT)oapiMeshGroupCount( hMesh )))
+	{
+		MESHGROUP *g = oapiMeshGroup( hMesh, (DWORD)grp );
+		if (g && g->nVtx)
+		{
+			VECTOR3 c = _V( 0.0, 0.0, 0.0 );
+			for (DWORD i = 0; i < g->nVtx; i++) c += _V( g->Vtx[i].x, g->Vtx[i].y, g->Vtx[i].z );
+			pos = ofs + c / (double)g->nVtx;
+			return true;
+		}
+	}
+
+	// fallback: the animation pivot ("reference"). Only a rough guide, as
+	// panels often reuse one point on a row's hinge line for every switch.
 	const VECTOR3 &ref = p->GetReference();
 	if ((ref.x != 0.0) || (ref.y != 0.0) || (ref.z != 0.0))
 	{
 		pos = ofs + ref;
-		return true;
-	}
-
-	// circuit breakers have no pivot: use the centre of their mesh group
-	if (vc::CircuitBreaker *cb = dynamic_cast<vc::CircuitBreaker*>(p))
-	{
-		MESHHANDLE hMesh = sts->GetMeshTemplate( mesh );
-		if (!hMesh) return false;
-		MESHGROUP *g = oapiMeshGroup( hMesh, (DWORD)cb->GetGroupIndex() );
-		if (!g || !g->nVtx) return false;
-		VECTOR3 c = _V( 0.0, 0.0, 0.0 );
-		for (DWORD i = 0; i < g->nVtx; i++) c += _V( g->Vtx[i].x, g->Vtx[i].y, g->Vtx[i].z );
-		pos = ofs + c / (double)g->nVtx;
 		return true;
 	}
 
@@ -342,9 +426,11 @@ bool ChecklistConnector::GetStateString( const char *n, char *buffer, unsigned l
 	}
 	if (vc::BasicSwitch *sw = dynamic_cast<vc::BasicSwitch*>(p))
 	{
-		// BasicSwitch::GetStateString() refuses for fully spring loaded switches
-		if (!sw->GetStateString( len, buffer ))
-			sprintf_s( buffer, len, "[%d]", sw->GetPosition() );
+		// not GetStateString(): it refuses for fully spring loaded switches
+		// (e.g. C3 CAUTION/WARNING MEMORY), which are the held (H) steps
+		const unsigned short pos = sw->GetPosition();
+		if (sw->GetLabel( pos ).empty()) sprintf_s( buffer, len, "[%d]", pos );
+		else sprintf_s( buffer, len, "%s", sw->GetLabel( pos ).c_str() );
 		return true;
 	}
 	return p->GetStateString( len, buffer );

@@ -336,9 +336,11 @@ bool ChecklistItem::iterate( ChecklistConnector *conn, bool autoexec )
 		// no switch to throw
 		if ((item[0] == 0) || ((position == -1) && (positionText[0] == 0))) return true;
 
+		// held (spring-loaded) positions: push, hold briefly, let go
+		if (hold) return conn->PulseState( item, position, positionText );
+
 		if (positionText[0])
 		{
-			if (hold) return false;// held positions must be done by hand
 			return conn->SetStateText( item, positionText );
 		}
 		return conn->SetState( item, position, guard, hold );
@@ -352,6 +354,9 @@ bool ChecklistItem::checkIterate( ChecklistConnector *conn )
 	// on the MFD.
 	if ((position == -1) && (positionText[0] == 0)) return true;
 	if (item[0] == 0) return false;
+	// held positions: the switch springs back when let go, so it counts
+	// if it was seen at the target at any time while this was the step
+	if (hold && conn->IsHoldLatched( *this )) return true;
 	return conn->IsAtTarget( item, position, positionText );
 }
 
